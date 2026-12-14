@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Segmentation Review</title>
+<meta name="description" content="Check segmentation: overlay each frame on its visualization with an opacity slider and zoom. Opens Fabinator output (folders or zips) and Review Tool output. Runs in the browser; nothing is uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='6' width='26' height='20' rx='3' fill='%23ff3b3b'/%3E%3Crect x='3' y='6' width='13' height='20' rx='3' fill='%233b7bff'/%3E%3Crect x='14' y='6' width='4' height='20' fill='%23ffffff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <button type="button" id="openDir" title="Open a folder: one session, a game folder, or a folder full of unzipped exports">Open folder…</button>
+  <button type="button" id="openZip" title="Open a Fabinator .zip directly (read-only)">Open zip…</button>
+  <span id="srcName" class="src"></span>
+  <span class="sep"></span>
+  <button type="button" id="prev" title="Previous frame (←)">◀ Prev</button>
+  <button type="button" id="next" title="Next frame (→)">Next ▶</button>
+  <span class="sep"></span>
+  <label for="op" class="lbl">Original opacity</label>
+  <input type="range" id="op" min="0" max="100" step="1" value="50" title="↑ / ↓ change by 10%, Space flips 0% / 100%">
+  <span id="opVal" class="val">50%</span>
+  <button type="button" id="vizOnly" title="Segmentation only (0%)">Viz only</button>
+  <button type="button" id="half">50/50</button>
+  <button type="button" id="origOnly" title="Original only (100%)">Original only</button>
+  <span class="sep"></span>
+  <button type="button" id="fit" title="Fit to window (F or double-click)">Fit</button>
+  <label class="chk" title="Show boxes from the session's issues.json (H)"><input type="checkbox" id="hl"> Highlight issues (H)</label>
+  <button type="button" id="zoomIssue" title="Zoom to the next issue of this frame (Z)">Zoom to issue (Z)</button>
+  <span class="grow"></span>
+  <button type="button" id="del" class="danger" disabled>🗑 Delete frame (all assets)</button>
+  <button type="button" id="undo" disabled title="Undo the last delete (Ctrl+Z)">Undo</button>
+  <button type="button" id="helpBtn" title="Keys and supported layouts (?)">?</button>
+</header>
+
+<main class="body">
+  <aside class="side">
+    <select id="sessionSel" disabled title="Show one session or folder"><option>All sessions</option></select>
+    <ol id="list" class="list"></ol>
+    <div id="count" class="count"></div>
+  </aside>
+  <section id="stage" class="stage">
+    <canvas id="cv"></canvas>
+    <div id="empty" class="empty">
+      <div class="card">
+        <h1>Segmentation <span>Review</span></h1>
+        <p>Overlay each frame on its segmentation, fade between them with the opacity slider, and zoom in to check the edges.
+           Everything runs in your browser: no image is uploaded.</p>
+        <div class="row">
+          <button type="button" id="openDir2" class="primary">Open folder…</button>
+          <button type="button" id="openZip2">Open zip…</button>
+        </div>
+        <p class="hint">…or drag a folder or a zip onto this page.</p>
+        <div id="recent" class="recent" hidden><b>Recent folders</b><ul id="recentList"></ul></div>
+        <ul class="formats">
+          <li><b>Fabinator output</b>: a session folder with <code>imgs/</code> and <code>visualizations/</code>
+              (plus <code>masks/</code>, <code>tracking/</code>), or the exported <code>.zip</code>.</li>
+          <li><b>Review Tool output</b>: a folder of <code>N.bmp</code> frames with their <code>segmneted_N….bmp</code> overlays.</li>
+          <li><b>A parent folder</b> (local or NAS) full of unzipped exports and game folders: every session inside it is found
+              (six levels deep) and you can step through them all or pick one.</li>
+        </ul>
+        <p id="browserNote" class="note" hidden>This browser can open folders read-only. Use Chrome or Edge to delete frames
+           and to reopen recent folders.</p>
+      </div>
+    </div>
+    <div id="busy" class="busy" hidden></div>
+  </section>
+</main>
+
+<footer class="status"><span id="statusText"></span><span id="statusMsg" class="msg"></span></footer>
+
+<input type="file" id="dirInput" webkitdirectory multiple hidden>
+<input type="file" id="zipInput" accept=".zip,application/zip" hidden>
+
+<dialog id="help">
+  <h2>Segmentation Review</h2>
+  <table>
+    <tr><td>← / →</td><td>previous / next frame (or click a frame in the list)</td></tr>
+    <tr><td>Home / End, PgUp / PgDn</td><td>first / last frame, 10 back / forward</td></tr>
+    <tr><td>↑ / ↓</td><td>original opacity +10% / −10%</td></tr>
+    <tr><td>Space</td><td>flip between 0% (segmentation only) and 100% (original only)</td></tr>
+    <tr><td>Mouse wheel</td><td>zoom at the cursor (up to 800%); pixels stay sharp from 200%</td></tr>
+    <tr><td>Drag</td><td>pan while zoomed in</td></tr>
+    <tr><td>F / double-click</td><td>fit to the window. The zoom is kept while you step through frames.</td></tr>
+    <tr><td>H</td><td>show / hide the issue boxes from the session's <code>issues.json</code> (yellow GAP, cyan LIMB, magenta MISS)</td></tr>
+    <tr><td>Z</td><td>zoom to the next issue of this frame</td></tr>
+    <tr><td>Delete</td><td>move every file of this frame (all subfolders) to <code>_DELETED_FRAMES</code> in the folder you opened</td></tr>
+    <tr><td>Ctrl+Z</td><td>undo the last delete</td></tr>
+  </table>
+  <p><b>Fabinator</b> sessions are matched on the trailing number of each file name (<code>frame_000740.png</code>,
+     <code>viz_000740.jpg</code>, <code>frame_000740.npy</code>). <b>Review Tool</b> frames pair <code>N.bmp</code> with
+     <code>segmneted_N.bmp</code> or <code>segmneted_N_1_&lt;model&gt;_&lt;size&gt;.bmp</code>. The Review Tool overlay already
+     contains the darkened frame, so at 0% you see exactly what the Review Tool showed.</p>
+  <p>Folders whose name starts with <code>_</code> or <code>.</code> are skipped (for example <code>_DELETED_FRAMES</code>).
+     Zips are read in place: only the frames and visualizations you look at are read, never the masks.</p>
+  <p>Delete needs Chrome or Edge and a folder opened with <b>Open folder</b>; the browser asks once for permission to edit it.
+     Zips and folders opened in other browsers are read-only.</p>
+  <button type="button" id="helpClose">Close</button>
+</dialog>
+
+<script src="js/zipread.js"></script>
+<script src="js/sources.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

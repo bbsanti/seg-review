@@ -1,0 +1,56 @@
+:root { --bg: #181818; --panel: #232323; --line: #333; --fg: #e8e8e8; --dim: #9a9a9a; --acc: #3b7bff; --red: #ff5a5a; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 13px/1.35 "Segoe UI", system-ui, sans-serif; }
+button { background: #2f2f2f; color: var(--fg); border: 1px solid #444; border-radius: 4px; padding: 4px 10px; font: inherit; cursor: pointer; }
+button:hover:not(:disabled) { background: #3a3a3a; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+button.danger { color: var(--red); font-weight: 600; }
+button.link { background: none; border: none; color: #7fb0ff; padding: 1px 0; text-decoration: underline; }
+code { background: #2c2c2c; padding: 0 4px; border-radius: 3px; }
+
+.bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+.bar .grow { flex: 1; }
+.bar .lbl { color: var(--dim); }
+.bar .val { width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.bar .src { color: var(--dim); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .chk { display: flex; align-items: center; gap: 4px; color: var(--dim); margin-left: 6px; }
+#op { width: 260px; accent-color: var(--acc); }
+
+.body { flex: 1; display: flex; min-height: 0; }
+.side { width: 250px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: #1d1d1d; }
+.side select { margin: 6px; background: #2a2a2a; color: var(--fg); border: 1px solid #444; border-radius: 4px; padding: 3px; }
+.list { flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; font: 12px/1.6 Consolas, "Cascadia Mono", monospace; }
+.list li { display: flex; gap: 8px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+.list li:hover { background: #2a2a2a; }
+.list li.cur { background: var(--acc); color: #fff; }
+.list .tag { color: #8fb4ff; width: 120px; flex: none; overflow: hidden; text-overflow: ellipsis; }
+.list li.cur .tag { color: #dfe9ff; }
+.list .rank { color: #ffcf5a; }
+.list .noviz { color: var(--red); }
+.count { padding: 4px 8px; color: var(--dim); border-top: 1px solid var(--line); }
+
+.stage { flex: 1; position: relative; min-width: 0; background: #202020; overflow: hidden; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; display: block; }
+#cv.grabbing { cursor: grabbing; }
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
+.empty .card { max-width: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 22px 26px; }
+.empty h1 { margin: 0 0 8px; font-size: 24px; } .empty h1 span { color: #ff5a5a; }
+.empty .row { display: flex; gap: 8px; margin: 14px 0 4px; } .empty .row button { padding: 8px 16px; font-size: 14px; }
+.empty .hint { color: var(--dim); margin: 4px 0 12px; }
+.empty .formats { padding-left: 18px; color: #cfcfcf; } .empty .formats li { margin: 5px 0; }
+.empty .note { color: #ffcf5a; }
+.recent { margin: 10px 0; } .recent ul { margin: 4px 0 0; padding-left: 18px; }
+.busy { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(0,0,0,.8); padding: 6px 14px; border-radius: 4px; }
+body.dropping .stage { outline: 3px dashed var(--acc); outline-offset: -6px; }
+
+.status { display: flex; gap: 14px; padding: 4px 8px; background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.status .msg { color: #ffcf5a; overflow: hidden; text-overflow: ellipsis; }
+
+dialog { background: var(--panel); color: var(--fg); border: 1px solid #444; border-radius: 8px; max-width: 720px; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog table { border-collapse: collapse; margin: 8px 0; } dialog td { padding: 3px 10px 3px 0; vertical-align: top; }
+dialog td:first-child { color: #8fb4ff; white-space: nowrap; }
