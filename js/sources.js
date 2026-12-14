@@ -93,7 +93,7 @@ const Sources = (() => {
       for (const p of parts.slice(0, -1)) d = childDir(d, p);
       addFile(d, parts[parts.length - 1], { entry: e });
     }
-    return { type: 'zip', label, root, truncated: false, canWrite: false, entries: z.entries.length,
+    return { type: 'zip', label, root, truncated: false, canWrite: false, entries: z.entries.length, zip: z, file,
              async getBlob(f) { return z.read(f.entry); } };
   }
 
@@ -215,6 +215,26 @@ const Sources = (() => {
     return d;
   }
 
-  return { fromHandle, fromFileList, fromZip, scan, frameFiles, moveFile, trashDir, trailingNum, segNum, origNum, TRASH };
+  /* ---------- cleaned zip (zip sources) ---------- */
+  function frameEntries(fr) {
+    // the zip entries of one frame, matched exactly like a folder delete: Fabinator = every subfolder of the session,
+    // Review Tool = N.<ext> and its segmneted_N overlays
+    const s = fr.session, out = [];
+    if (s.kind === 'fab') {
+      for (const sub of s.dir.dirs.values()) for (const f of sub.files.values()) if (f.entry && trailingNum(f.name) === fr.num) out.push(f.entry);
+    } else {
+      for (const f of s.dir.files.values()) if (f.entry && (segNum(f.name) === fr.num || origNum(f.name) === fr.num)) out.push(f.entry);
+    }
+    return out;
+  }
+
+  function cleanPlan(src, frames) {
+    const drop = new Set();
+    for (const f of frames) for (const e of frameEntries(f)) drop.add(e);
+    return { plan: ZipClean.plan(src.zip, drop), files: drop.size };
+  }
+
+  return { fromHandle, fromFileList, fromZip, scan, frameFiles, moveFile, trashDir, frameEntries, cleanPlan,
+           trailingNum, segNum, origNum, TRASH };
 })();
 if (typeof window !== 'undefined') window.Sources = Sources;

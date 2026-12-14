@@ -2,7 +2,8 @@
    Only the central directory is read up front; each entry is sliced out of the File on demand and inflated with
    DecompressionStream('deflate-raw'), so the archive is never loaded into memory. Handles ZIP64 (sizes and offsets
    past 4 GB), stored (0) and deflated (8) entries, UTF-8 and CP437 names.
-   ZipRead.open(fileLike) -> {entries: [{name, method, csize, usize, offset, isDir}], read(entry) -> Promise<Blob>}
+   ZipRead.open(fileLike) -> {entries: [{name, method, csize, usize, offset, isDir, crc, ...raw central fields}],
+                              read(entry) -> Promise<Blob>, cenOff}
    fileLike only needs .size and .slice(a, b) -> Blob (a File, or a test adapter). */
 'use strict';
 const ZipRead = (() => {
@@ -54,11 +55,14 @@ const ZipRead = (() => {
       let usize = cen.getUint32(p + 24, true);
       const nLen = cen.getUint16(p + 28, true), xLen = cen.getUint16(p + 30, true), cLen = cen.getUint16(p + 32, true);
       let offset = cen.getUint32(p + 42, true);
-      const name = decodeName(new Uint8Array(cen.buffer, cen.byteOffset + p + 46, nLen), (flags & 0x800) !== 0);
+      const nameBytes = new Uint8Array(cen.buffer, cen.byteOffset + p + 46, nLen).slice();
+      const name = decodeName(nameBytes, (flags & 0x800) !== 0);
       let x = p + 46 + nLen;
       const xEnd = x + xLen;
+      const keep = [];                                          // extras other than ZIP64, kept for a rewrite
       while (x + 4 <= xEnd) {                                   // ZIP64 extra: only the fields that overflowed, in order
         const id = cen.getUint16(x, true), len = cen.getUint16(x + 2, true);
+        if (id !== 0x0001) keep.push(new Uint8Array(cen.buffer, cen.byteOffset + x, Math.min(4 + len, xEnd - x)).slice());
         if (id === 0x0001) {
           let q = x + 4;
           if (usize === 0xffffffff) { usize = u64(cen, q); q += 8; }
@@ -67,7 +71,12 @@ const ZipRead = (() => {
         }
         x += 4 + len;
       }
-      entries.push({ name, method, csize, usize, offset, isDir: name.endsWith('/') });
+      const keepExtra = new Uint8Array(keep.reduce((n, k) => n + k.length, 0));
+      keep.reduce((o, k) => (keepExtra.set(k, o), o + k.length), 0);
+      entries.push({ name, method, csize, usize, offset, isDir: name.endsWith('/'), flags, nameBytes, keepExtra,
+                     versionMadeBy: cen.getUint16(p + 4, true), versionNeeded: cen.getUint16(p + 6, true),
+                     time: cen.getUint16(p + 12, true), date: cen.getUint16(p + 14, true), crc: cen.getUint32(p + 16, true),
+                     intAttr: cen.getUint16(p + 36, true), extAttr: cen.getUint32(p + 38, true) });
       p = xEnd + cLen;
     }
 
@@ -81,7 +90,7 @@ const ZipRead = (() => {
       const stream = raw.stream().pipeThrough(new DecompressionStream('deflate-raw'));
       return await new Response(stream).blob();
     }
-    return { entries, read };
+    return { entries, read, cenOff, cenSize, count };
   }
   return { open };
 })();

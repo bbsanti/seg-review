@@ -29,6 +29,7 @@
   <button type="button" id="zoomIssue" title="Zoom to the next issue of this frame (Z)">Zoom to issue (Z)</button>
   <span class="grow"></span>
   <button type="button" id="del" class="danger" disabled>🗑 Delete frame (all assets)</button>
+  <button type="button" id="saveZip" class="primary" hidden disabled>💾 Save cleaned zip… (0)</button>
   <button type="button" id="undo" disabled title="Undo the last delete (Ctrl+Z)">Undo</button>
   <button type="button" id="helpBtn" title="Keys and supported layouts (?)">?</button>
 </header>
@@ -41,6 +42,7 @@
   </aside>
   <section id="stage" class="stage">
     <canvas id="cv"></canvas>
+    <div id="markBadge" class="badge" hidden>✗ Marked for removal: Delete unmarks</div>
     <div id="empty" class="empty">
       <div class="card">
         <h1>Segmentation <span>Review</span></h1>
@@ -84,8 +86,9 @@
     <tr><td>F / double-click</td><td>fit to the window. The zoom is kept while you step through frames.</td></tr>
     <tr><td>H</td><td>show / hide the issue boxes from the session's <code>issues.json</code> (yellow GAP, cyan LIMB, magenta MISS)</td></tr>
     <tr><td>Z</td><td>zoom to the next issue of this frame</td></tr>
-    <tr><td>Delete</td><td>move every file of this frame (all subfolders) to <code>_DELETED_FRAMES</code> in the folder you opened</td></tr>
-    <tr><td>Ctrl+Z</td><td>undo the last delete</td></tr>
+    <tr><td>Delete</td><td>folder: move every file of this frame (all subfolders) to <code>_DELETED_FRAMES</code> in the folder you opened.
+      Zip: mark the frame for removal (press again to unmark).</td></tr>
+    <tr><td>Ctrl+Z</td><td>undo the last delete or mark</td></tr>
   </table>
   <p><b>Fabinator</b> sessions are matched on the trailing number of each file name (<code>frame_000740.png</code>,
      <code>viz_000740.jpg</code>, <code>frame_000740.npy</code>). <b>Review Tool</b> frames pair <code>N.bmp</code> with
@@ -93,12 +96,16 @@
      contains the darkened frame, so at 0% you see exactly what the Review Tool showed.</p>
   <p>Folders whose name starts with <code>_</code> or <code>.</code> are skipped (for example <code>_DELETED_FRAMES</code>).
      Zips are read in place: only the frames and visualizations you look at are read, never the masks.</p>
-  <p>Delete needs Chrome or Edge and a folder opened with <b>Open folder</b>; the browser asks once for permission to edit it.
-     Zips and folders opened in other browsers are read-only.</p>
+  <p>Delete in a folder needs Chrome or Edge and a folder opened with <b>Open folder</b>; the browser asks once for permission
+     to edit it. Folders opened in other browsers are read-only.</p>
+  <p>In a zip, Delete marks frames instead. <b>Save cleaned zip…</b> then writes a copy without every file of the marked frames.
+     Kept files are copied byte for byte, nothing is recompressed, and the zip you opened is never changed. Marks are remembered
+     in this browser if you reload. The list's top menu can show only the marked frames.</p>
   <button type="button" id="helpClose">Close</button>
 </dialog>
 
 <script src="js/zipread.js"></script>
+<script src="js/zipwrite.js"></script>
 <script src="js/sources.js"></script>
 <script src="js/app.js"></script>
 </body>

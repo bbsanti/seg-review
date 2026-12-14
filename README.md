@@ -41,14 +41,31 @@ Fabinator assets are matched by the trailing number of each file name (`frame_00
 | F / double-click | fit to the window. The zoom is kept while you step through frames. |
 | H | show or hide the issue boxes from the session's `issues.json` (yellow GAP, cyan LIMB, magenta MISS) |
 | Z | zoom to the next issue of this frame |
-| Delete | move every file of this frame, in every subfolder, to `_DELETED_FRAMES` |
-| Ctrl+Z | undo the last delete |
+| Delete | folder: move every file of this frame, in every subfolder, to `_DELETED_FRAMES`. Zip: mark the frame for removal (again to unmark). |
+| Ctrl+Z | undo the last delete or mark |
 
 ## Deleting frames
 
-Delete needs **Chrome or Edge** and a folder opened with **Open folder**. The browser asks once for permission to edit
-that folder. Zips, and folders opened in other browsers, are read-only.
+In a folder, Delete needs **Chrome or Edge** and a folder opened with **Open folder**. The browser asks once for
+permission to edit that folder. Folders opened in other browsers are read-only.
 
 Deleted files are moved, not erased, into `_DELETED_FRAMES/<session>/<subfolder>/` in the folder you opened, so Ctrl+Z
 can put them back. That matches the desktop tool when you open the folder above the sessions. If you open a session
 folder itself, `_DELETED_FRAMES` lands inside it, so empty it before zipping the session.
+
+## Removing frames from a zip
+
+In a zip, Delete **marks** the frame instead (struck through in the list, with a red badge on the frame). Press Delete
+again to unmark it, or Ctrl+Z. The menu at the top of the list can show only the marked frames, so you can check them
+before saving. Marks are remembered in this browser, so a reload or reopening the same zip loses nothing.
+
+**Save cleaned zip…** then writes a new zip without every file of the marked frames, matched the same way as a folder
+delete (`imgs`, `visualizations`, `masks`, `tracking`, ... for Fabinator; `N.bmp` and its overlays for the Review Tool).
+
+- The zip you opened is never changed, and the tool refuses to save over it.
+- Kept files are copied byte for byte and nothing is recompressed, so it takes one straight copy of the zip: a few minutes
+  for a 7 GB export on a local disk, longer to or from the NAS. Save to a local disk when you can.
+- Nothing else is edited. `session_metadata.json` and `image_index.json` describe the source video or folder, which still
+  has every frame, so the cleaned zip is exactly what zipping the folder after a Delete would give.
+- After saving, the tool reads the new zip back (size, every file name, every entry header) and says so.
+- Chrome and Edge ask where to save. Other browsers download it.

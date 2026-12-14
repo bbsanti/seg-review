@@ -14,6 +14,7 @@
     zoom: null, cx: 0.5, cy: 0.5, drag: null,
     opacity: +(localStorage.getItem('sr-opacity') ?? 50), hl: localStorage.getItem('sr-hl') !== '0',
     cache: new Map(), issues: new Map(), undo: [], issI: -1, token: 0, msg: '', busy: false,
+    marks: new Set(), marksKey: null, markUndo: [],
   };
   const cv = $('cv'), ctx = cv.getContext('2d');
 
@@ -74,9 +75,9 @@
       rememberFolder(handle);
     } catch (e) { setBusy(''); flash('Could not open the folder: ' + e.message); }
   }
-  async function openZipFile(file) {
+  async function openZipFile(file, handle) {
     setBusy('Reading ' + file.name + '…');
-    try { await load(await Sources.fromZip(file)); }
+    try { const src = await Sources.fromZip(file); src.fileHandle = handle || null; await load(src); }
     catch (e) { setBusy(''); flash('Could not open ' + file.name + ': ' + e.message); }
   }
   async function pickFolder() {
@@ -91,7 +92,7 @@
       let hs;
       try { hs = await window.showOpenFilePicker({ id: 'seg-review-zip', types: [{ description: 'Zip archive', accept: { 'application/zip': ['.zip'] } }] }); }
       catch (e) { return; }
-      await openZipFile(await hs[0].getFile());
+      await openZipFile(await hs[0].getFile(), hs[0]);
     } else $('zipInput').click();
   }
 
@@ -112,27 +113,42 @@
     sel.textContent = '';
     sel.appendChild(new Option('All sessions (' + st.frames.length + ' frames)', ''));
     sessions.forEach((s, i) => sel.appendChild(new Option((s.kind === 'fab' ? 'Fabinator: ' : 'Review Tool: ') + s.name + ' (' + s.frames.length + ')', String(i))));
-    sel.disabled = sessions.length < 2;
+    const isZip = src.type === 'zip';
+    st.marks = new Set(); st.markUndo = []; st.marksKey = null;
+    let restored = 0;
+    if (isZip) {
+      st.marksKey = 'sr-marks:' + src.file.name + ':' + src.file.size + ':' + (src.file.lastModified || 0);
+      const valid = new Set(st.frames.map(markKey));
+      try { for (const k of JSON.parse(localStorage.getItem(st.marksKey) || '[]')) if (valid.has(k)) st.marks.add(k); } catch (e) { /* none */ }
+      restored = st.marks.size;
+      sel.appendChild(new Option('', 'marked'));
+    }
+    sel.disabled = sessions.length < 2 && !isZip;
     document.title = 'Segmentation Review: ' + src.label;
-    $('srcName').textContent = src.label + (src.type === 'zip' ? ' (zip, read-only)' : src.canWrite ? '' : ' (read-only)');
-    $('del').disabled = !src.canWrite; $('undo').disabled = true;
-    $('del').title = src.canWrite ? 'Move every file of this frame to _DELETED_FRAMES (Delete key). Ctrl+Z undoes.' :
-      'Delete needs Chrome or Edge and a folder opened with "Open folder" (zips and read-only folders cannot be changed).';
+    $('srcName').textContent = src.label + (isZip ? ' (zip)' : src.canWrite ? '' : ' (read-only)');
+    $('del').disabled = !(src.canWrite || isZip); $('undo').disabled = true;
+    $('del').textContent = isZip ? '✗ Mark for removal' : '🗑 Delete frame (all assets)';
+    $('del').title = isZip ? 'Mark this frame for removal (Delete key; again to unmark, Ctrl+Z undoes). "Save cleaned zip" then writes a copy without the marked frames; the zip you opened is never changed.' :
+      src.canWrite ? 'Move every file of this frame to _DELETED_FRAMES (Delete key). Ctrl+Z undoes.' :
+      'Delete needs Chrome or Edge and a folder opened with "Open folder" (folders opened in other browsers are read-only).';
+    $('saveZip').hidden = !isZip;
+    refreshMarks();
     setBusy('');
     applyFilter();
     if (!st.frames.length) {
       flash('No frames found in ' + src.label + '. Expected <session>/imgs/ + visualizations/ (Fabinator) or N.bmp + segmneted_N.bmp (Review Tool).' + (src.truncated ? ' The folder is very large; open a smaller one.' : ''));
     } else {
       const fab = sessions.filter(s => s.kind === 'fab').length, rt = sessions.length - fab;
-      flash('Opened ' + src.label + ': ' + st.frames.length + ' frames in ' + (fab ? fab + ' Fabinator session' + (fab > 1 ? 's' : '') : '') +
-            (fab && rt ? ' and ' : '') + (rt ? rt + ' Review Tool folder' + (rt > 1 ? 's' : '') : '') + '.' + (src.truncated ? ' (Listing stopped early: very large folder.)' : ''));
+      flash('Opened ' + src.label + ': ' + st.frames.length + ' frame' + (st.frames.length === 1 ? '' : 's') + ' in ' + (fab ? fab + ' Fabinator session' + (fab > 1 ? 's' : '') : '') +
+            (fab && rt ? ' and ' : '') + (rt ? rt + ' Review Tool folder' + (rt > 1 ? 's' : '') : '') + '.' + (src.truncated ? ' (Listing stopped early: very large folder.)' : '') +
+            (restored ? ' Restored ' + restored + ' frame' + (restored > 1 ? 's' : '') + ' marked for removal last time.' : ''));
     }
   }
 
   function applyFilter(keepFrame) {
     const v = $('sessionSel').value;
     const cur = keepFrame || st.view[st.idx];
-    st.view = v === '' ? st.frames.slice() : st.frames.filter(f => f.session === st.sessions[+v]);
+    st.view = v === '' ? st.frames.slice() : v === 'marked' ? st.frames.filter(f => st.marks.has(markKey(f))) : st.frames.filter(f => f.session === st.sessions[+v]);
     fillList();
     const i = cur ? st.view.indexOf(cur) : -1;
     show(i >= 0 ? i : 0);
@@ -150,7 +166,8 @@
     st.view.forEach((f, i) => {
       const L = label(f), li = document.createElement('li');
       li.dataset.i = i;
-      li.innerHTML = '<span class="tag"></span><span class="num"></span><span class="rank"></span>' + (L.noviz ? '<span class="noviz">no viz</span>' : '');
+      li.innerHTML = '<span class="tag"></span><span class="num"></span><span class="rank"></span>' + (L.noviz ? '<span class="noviz">no viz</span>' : '') + '<span class="mk">✗</span>';
+      if (st.marks.has(markKey(f))) li.classList.add('marked');
       li.children[0].textContent = L.tag; li.children[1].textContent = L.num; li.children[2].textContent = L.rank;
       li.title = f.session.name + ' / ' + f.img.name + (f.viz ? ' + ' + f.viz.name : ' (no visualization)');
       frag.appendChild(li);
@@ -303,8 +320,9 @@
         (it.issues || []).map((i, k) => (k + 1) + ':' + (i.type || '?')).join(', ') + '   ' + (it.note || '');
       txt = (st.idx + 1) + '/' + st.view.length + '   ' + kind + ': ' + s.name + '   frame ' + String(f.num).padStart(6, '0') +
         '   ' + assets + '   opacity ' + st.opacity + '%   zoom ' + (st.zoom ? Math.round(st.zoom * 100) + '%' : 'fit') +
-        (f.viz ? '' : '   ⚠ NO VISUALIZATION') + itxt;
+        (f.viz ? '' : '   ⚠ NO VISUALIZATION') + (st.marks.has(markKey(f)) ? '   ✗ MARKED FOR REMOVAL' : '') + itxt;
     }
+    $('markBadge').hidden = !(f && st.marks.has(markKey(f)));
     $('statusText').textContent = txt;
     $('statusMsg').textContent = st.msg;
   }
@@ -378,9 +396,115 @@
     if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
     return (await h.requestPermission({ mode: 'readwrite' })) === 'granted';
   }
+  /* ---------------- zip: mark frames, then save a cleaned copy ---------------- */
+  const markKey = f => f.session.path + '|' + f.num;
+  const gb = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : Math.max(0.1, n / 1e6).toFixed(1) + ' MB';
+  function refreshMarks() {
+    const n = st.marks.size;
+    $('saveZip').textContent = '💾 Save cleaned zip… (' + n + ')';
+    $('saveZip').disabled = !n;
+    $('saveZip').title = n ? 'Write a copy of the zip without the ' + n + ' marked frame' + (n > 1 ? 's' : '') + ' (every file of each frame). The zip you opened is not changed.' : 'Mark frames with Delete first.';
+    const o = $('sessionSel').querySelector('option[value="marked"]');
+    if (o) o.textContent = 'Marked for removal (' + n + ')';
+    if (st.marksKey) { try { if (n) localStorage.setItem(st.marksKey, JSON.stringify([...st.marks])); else localStorage.removeItem(st.marksKey); } catch (e) { /* full */ } }
+  }
+  function setMark(f, on) {
+    const k = markKey(f);
+    if (on) st.marks.add(k); else st.marks.delete(k);
+    const i = st.view.indexOf(f), li = $('list').children[i];
+    if (li) li.classList.toggle('marked', on);
+    refreshMarks();
+  }
+  function toggleMark() {
+    const f = st.view[st.idx];
+    if (!f) return;
+    const was = st.marks.has(markKey(f));
+    setMark(f, !was);
+    st.markUndo.push({ f, was });
+    $('undo').disabled = false;
+    if (!was && st.idx < st.view.length - 1) show(st.idx + 1); else draw();
+    flash(was ? 'Unmarked frame ' + String(f.num).padStart(6, '0') + '.' :
+      'Marked frame ' + String(f.num).padStart(6, '0') + ' for removal (' + st.marks.size + ' marked). "Save cleaned zip" writes a copy without them.');
+  }
+  function undoMark() {
+    const u = st.markUndo.pop();
+    if (!u) { flash('Nothing to undo.'); return; }
+    setMark(u.f, u.was);
+    $('undo').disabled = !st.markUndo.length;
+    const i = st.view.indexOf(u.f);
+    if (i >= 0) show(i); else draw();
+    flash((u.was ? 'Marked frame ' : 'Unmarked frame ') + String(u.f.num).padStart(6, '0') + ' again.');
+  }
+  async function saveCleaned() {
+    if (!st.src || st.src.type !== 'zip' || !st.marks.size || st.busy) return;
+    const name = st.src.label.replace(/\.zip$/i, '') + '_cleaned.zip';
+    let handle = null;
+    if (typeof window.showSaveFilePicker === 'function') {
+      try { handle = await window.showSaveFilePicker({ id: 'seg-review-save', suggestedName: name, types: [{ description: 'Zip archive', accept: { 'application/zip': ['.zip'] } }] }); }
+      catch (e) { return; }                                  // cancelled
+    }
+    await writeCleaned(handle, name);
+  }
+  async function writeCleaned(handle, name) {
+    const frames = st.frames.filter(f => st.marks.has(markKey(f)));
+    let r;
+    try { r = Sources.cleanPlan(st.src, frames); } catch (e) { flash(e.message); return; }
+    const plan = r.plan, file = st.src.file;
+    const what = frames.length + ' frame' + (frames.length > 1 ? 's' : '') + ' removed (' + r.files + ' files, ' + gb(plan.droppedBytes) + '), ' + plan.kept + ' files kept';
+    if (!handle) {                                           // other browsers: a download built from slices of the original
+      const url = URL.createObjectURL(new Blob(plan.pieces.map(p => p instanceof Uint8Array ? p : file.slice(p.a, p.b)), { type: 'application/zip' }));
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30 * 60 * 1000);
+      flash('Downloading ' + name + ' (' + gb(plan.size) + '): ' + what + '. The original zip is unchanged.');
+      return plan;
+    }
+    if (st.src.fileHandle && await handle.isSameEntry(st.src.fileHandle).catch(() => false)) {
+      flash('That is the zip you opened. Pick another name: the original is never overwritten.'); return;
+    }
+    setBusy('Saving ' + handle.name + '…');
+    let w = null;
+    try {
+      w = await handle.createWritable();
+      const CH = 32 << 20;
+      let done = 0, t = 0;
+      for (const p of plan.pieces) {
+        if (p instanceof Uint8Array) { await w.write(p); done += p.length; continue; }
+        for (let a = p.a; a < p.b; a += CH) {
+          const b = Math.min(p.b, a + CH);
+          await w.write(file.slice(a, b));
+          done += b - a;
+          if (Date.now() - t > 300) { t = Date.now(); setBusy('Saving ' + handle.name + '… ' + Math.floor(done / plan.size * 100) + '%  (' + gb(done) + ' of ' + gb(plan.size) + ')'); }
+        }
+      }
+      await w.close();
+    } catch (e) {
+      if (w) { try { await w.abort(); } catch (e2) { /* already closed */ } }
+      setBusy(''); flash('Save failed, nothing was saved: ' + e.message); return;
+    }
+    setBusy('Checking ' + handle.name + '…');
+    try {                                                    // read the saved zip back: size, every name, every entry header
+      const out = await handle.getFile();
+      if (out.size !== plan.size) throw new Error('size is ' + out.size + ', expected ' + plan.size);
+      const z = await ZipRead.open(out);
+      const drop = new Set(frames.flatMap(f => Sources.frameEntries(f)));
+      const want = st.src.zip.entries.filter(e => !drop.has(e)).map(e => e.name);
+      if (z.entries.length !== want.length || z.entries.some((e, i) => e.name !== want[i])) throw new Error('the file list does not match');
+      for (const e of z.entries) {
+        const dv = new DataView(await out.slice(e.offset, e.offset + 4).arrayBuffer());
+        if (dv.byteLength < 4 || dv.getUint32(0, true) !== 0x04034b50) throw new Error('entry ' + e.name + ' is not where the index says');
+      }
+    } catch (e) {
+      setBusy(''); flash('Saved ' + handle.name + ' but the check FAILED (' + e.message + '). Do not use that file.'); return;
+    }
+    setBusy('');
+    flash('Saved ' + handle.name + ' (' + gb(plan.size) + '): ' + what + '. Checked: it reads back correctly. The original zip is unchanged.');
+    return plan;
+  }
+
   async function deleteCurrent() {
     const f = st.view[st.idx];
     if (!f || st.busy) return;
+    if (st.src.type === 'zip') { toggleMark(); return; }
     if (!st.src.canWrite) { flash($('del').title); return; }
     if (!(await ensureWrite())) { flash('Delete needs permission to edit the folder; nothing was deleted.'); return; }
     setBusy('Deleting frame ' + f.num + '…');
@@ -413,6 +537,7 @@
           ') → ' + st.src.label + '/' + Sources.TRASH + (f.session.path ? '' : ' (inside this folder: empty it before zipping)') + '.  Ctrl+Z to undo.');
   }
   async function undo() {
+    if (st.src && st.src.type === 'zip') { undoMark(); return; }
     const u = st.undo.pop();
     if (!u) { flash('Nothing to undo.'); return; }
     if (!(await ensureWrite())) { st.undo.push(u); flash('Undo needs permission to edit the folder.'); return; }
@@ -439,7 +564,7 @@
   $('hl').checked = st.hl; $('hl').onchange = toggleHl;
   $('zoomIssue').onclick = nextIssue;
   $('fit').onclick = fitView;
-  $('del').onclick = deleteCurrent; $('undo').onclick = undo;
+  $('del').onclick = deleteCurrent; $('undo').onclick = undo; $('saveZip').onclick = saveCleaned;
   $('sessionSel').onchange = e => { applyFilter(); e.target.blur(); };      // so ← / → step frames again
   $('list').onclick = e => { const li = e.target.closest('li'); if (li) show(+li.dataset.i); };
   $('helpBtn').onclick = () => $('help').showModal();
@@ -470,7 +595,7 @@
     if (item && typeof item.getAsFileSystemHandle === 'function') {
       const h = await item.getAsFileSystemHandle();
       if (h && h.kind === 'directory') { await openDirHandle(h); return; }
-      if (h && h.kind === 'file') { const f = await h.getFile(); if (/\.zip$/i.test(f.name)) { await openZipFile(f); return; } }
+      if (h && h.kind === 'file') { const f = await h.getFile(); if (/\.zip$/i.test(f.name)) { await openZipFile(f, h); return; } }
     }
     const f = e.dataTransfer.files && e.dataTransfer.files[0];
     if (f && /\.zip$/i.test(f.name)) await openZipFile(f);
@@ -483,5 +608,5 @@
   status();
 
   // seams for tests
-  window.SegReview = { load, state: st, draw, show, setOpacity, zoomAt, fitView, deleteCurrent, undo, openZipFile, openDirHandle };
+  window.SegReview = { load, state: st, draw, show, setOpacity, zoomAt, fitView, deleteCurrent, undo, openZipFile, openDirHandle, writeCleaned };
 })();
